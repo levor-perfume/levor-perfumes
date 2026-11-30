@@ -377,7 +377,13 @@ function route(){
  const t=location.hash.length>1&&document.getElementById(decodeURIComponent(location.hash.slice(1)));if(t)requestAnimationFrame(()=>t.scrollIntoView());
 }
 
+const ACCESS_KEY='f5728406-d6bf-4807-9471-f153211a96d6';
 const mailAddr=()=>{const t=($('#contact .mail')||{}).textContent;return (t||'urtaran123@gmail.com').trim()};
+const sendOrder=async(subject,message,from,reply)=>{
+ if(!ACCESS_KEY||ACCESS_KEY.startsWith('PASTE'))throw new Error('setup');
+ const r=await fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({access_key:ACCESS_KEY,subject:subject,from_name:from,email:reply,message:message})});
+ const j=await r.json();if(!j.success)throw new Error(j.message||'failed');return true;
+};
 const sendMail=(sub,body,cc)=>{const a=document.createElement('a');a.href='mailto:'+mailAddr()+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body)+(cc?'&cc='+encodeURIComponent(cc):'');a.click();return a.href};
 function field(l,n,t,req){const w=el('label',null,l),i=el(t==='textarea'?'textarea':'input');i.name=n;if(t!=='textarea')i.type=t;else i.rows=3;if(req)i.required=true;w.append(i);return w}
 function checkout(sum,c0){
@@ -385,7 +391,7 @@ function checkout(sum,c0){
  const f=el('form','of');f.noValidate=true;
  const msg=el('p','cm');
  f.append(el('h3',null,'Delivery details'),field('Full name','n','text',1),field('Email address','e','email',1),field('Phone number','p','tel',1),field('Delivery address','a','textarea',1),field('Note (optional)','t','textarea'));
- const go=el('button','btn','Place order by email'),bk=el('button','lnk','Back to bag');go.type='submit';bk.type='button';bk.onclick=render;f.append(go,bk,msg);
+ const go=el('button','btn','Place order'),bk=el('button','lnk','Back to bag');go.type='submit';bk.type='button';bk.onclick=render;f.append(go,bk,msg);
  f.onsubmit=e=>{e.preventDefault();
   const v=n=>f.elements[n].value.trim();
   if(!v('n')||!v('p')||!v('a')){msg.textContent='Please fill in your name, phone number and address.';return}
@@ -393,110 +399,29 @@ function checkout(sum,c0){
   const ref='LV-'+Date.now().toString(36).toUpperCase().slice(-6);
   const lines=cart.map(i=>'- '+i.name+' ('+i.size+') x '+i.q+' = '+fmt(i.price*i.q,i.cur));
   const body='LEVOR order '+ref+'\n\n'+lines.join('\n')+'\n\nTotal: '+fmt(sum,c0)+'\n\nName: '+v('n')+'\nEmail: '+v('e')+'\nPhone: '+v('p')+'\nAddress: '+v('a')+(v('t')?'\nNote: '+v('t'):'')+'\n\nPayment: to be arranged by the store.';
-  const href=sendMail('LEVOR order '+ref+' from '+v('n'),body,v('e'));
-  const snap=cart.map(i=>i.name+' ('+i.size+') x '+i.q);
-  cart=[];store();
-  const n=cart.length;badge.textContent=0;badge.hidden=true;
-  ci.replaceChildren();cf.replaceChildren();
-  const box=el('div','of');
-  box.append(el('h3',null,'Thank you, '+v('n').split(' ')[0]),el('p','cm','Your order '+ref+' is ready to send.'));
-  const st=el('ol','steps');
-  [ 'Press send in the email that just opened. This is what places your order.','A copy goes to '+v('e')+' so you have a record.','We will reply to confirm your order and arrange payment and delivery.' ].forEach(t=>st.append(el('li',null,t)));
-  const sm=el('p','cm',snap.join(', ')+'. Total '+fmt(sum,c0));
-  const again=el('a','btn','Open email again');again.href=href;
-  const done=el('button','lnk','Close');done.type='button';done.onclick=()=>open(false);
-  box.append(st,sm,again,done);ci.append(box);
+  go.disabled=true;go.textContent='Placing order...';msg.textContent='';
+  sendOrder('LEVOR order '+ref+' from '+v('n'),body,v('n'),v('e')).then(()=>{
+   const snap=cart.map(i=>i.name+' ('+i.size+') x '+i.q);cart=[];store();badge.textContent=0;badge.hidden=true;
+   ci.replaceChildren();cf.replaceChildren();
+   const box=el('div','of');box.append(el('h3',null,'Thank you, '+v('n').split(' ')[0]),el('p','cm','Your order '+ref+' has been placed.'));
+   const st=el('ol','steps');['We have received your order.','We will contact you on '+v('e')+' or '+v('p')+' to confirm it and arrange payment and delivery.'].forEach(t=>st.append(el('li',null,t)));
+   const done=el('button','lnk','Close');done.type='button';done.onclick=()=>open(false);
+   box.append(st,el('p','cm',snap.join(', ')+'. Total '+fmt(sum,c0)),done);ci.append(box);
+  }).catch(err=>{go.disabled=false;go.textContent='Place order';msg.textContent=err.message==='setup'?'Ordering is not set up yet. Please contact us directly.':'Sorry, your order could not be sent. Please try again or email '+mailAddr()+'.'});
  };
  ci.append(f);
 }
 const cf2=$('#cform');
-if(cf2)cf2.addEventListener('submit',e=>{e.preventDefault();if(B.classList.contains('editing'))return;
- const g=n=>cf2.elements[n].value.trim(),m=$('.cmsg',cf2);
+if(cf2)cf2.addEventListener('submit',e=>{e.preventDefault();
+ const g=n=>cf2.elements[n].value.trim(),m=$('.cmsg',cf2),b=$('button',cf2);
  if(!g('n')||!g('m')){m.textContent='Please add your name and a message.';return}
- sendMail('Message from '+g('n'),g('m')+'\n\nName: '+g('n')+(g('c')?'\nContact: '+g('c'):''));
- m.textContent='Your email is ready. Press send in your email app to finish.';
+ b.disabled=true;m.textContent='Sending...';
+ sendOrder('Message from '+g('n'),g('m')+'\n\nContact: '+g('c'),g('n'),/@/.test(g('c'))?g('c'):'').then(()=>{m.textContent='Thank you. We will get back to you soon.';cf2.reset()})
+ .catch(err=>{m.textContent=err.message==='setup'?'Messaging is not set up yet.':'Could not send. Please try again.'}).finally(()=>{b.disabled=false});
 });
 const dir=$('#dir');
 if(dir)dir.addEventListener('click',()=>{dir.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(($('#contact .addr')||{}).textContent||'')});
 window.lvRoute=route;addEventListener('hashchange',route);render();route();
 })();
 </script>
-<script>
-(async()=>{
- if(!window.claude||!window.claude.use)return;
- let art=null,usr=null;
- try{[art,usr]=await Promise.all([claude.use("artifact"),claude.use("user")])}catch(e){return}
- if(!art||!usr)return;
- let ok=false;try{ok=await usr.canEdit()}catch(e){}
- if(!ok)return;
- const T='h1,h2,h3,.hero p,.story p,.card p,.news p,.feats b,.feats small,.tag,.link,.btn,.logo,.panel span,nav a,footer li a,footer small,.pd [data-e],#contact [data-e]';
- const bar=document.createElement('div');bar.id='eb';bar.className='edit-only';document.body.appendChild(bar);
- const mk=(t,fn,p)=>{const b=document.createElement('button');b.type='button';b.textContent=t;if(p)b.className='p';b.onclick=fn;return b};
- const say=t=>{const s=bar.querySelector('span');if(s)s.textContent=t};
- function idle(){bar.replaceChildren(mk('Edit site',start,true))}
- function addRm(c){if(c.querySelector('.rm'))return;const r=document.createElement('button');r.type='button';r.className='rm edit-only';r.setAttribute('aria-label','Remove product');r.textContent='×';r.onclick=e=>{e.preventDefault();e.stopPropagation();const d=document.querySelector('.pd[data-id="'+c.dataset.id+'"]');if(d)d.remove();c.remove()};c.appendChild(r);const g=document.createElement('button');g.type='button';g.className='ed edit-only';g.textContent='Edit details';g.onclick=e=>{e.preventDefault();e.stopPropagation();location.hash='#product-'+c.dataset.id;window.lvRoute&&window.lvRoute()};c.appendChild(g)}
- function start(){
-  document.body.classList.add('editing');
-  document.querySelectorAll(T).forEach(n=>n.setAttribute('contenteditable','true'));
-  document.querySelectorAll('.card').forEach(addRm);
-  editBar();
- }
- function editBar(){
-  const s=document.createElement('span');s.textContent='Click text to edit. Click a photo or social icon to change it.';
-  bar.replaceChildren(s,mk('Products',()=>{location.hash='#collections';window.lvRoute&&window.lvRoute()}),mk('Add product',addCard),mk('Cancel',()=>location.reload()),mk('Save and publish',save,true));
- }
- function linkEd(a){
-  const i=document.createElement('input'),s=document.createElement('span');
-  i.type='url';i.placeholder='https://instagram.com/yourbrand';i.setAttribute('aria-label','Link');
-  const cur=a.getAttribute('href');i.value=cur==='#'?'':cur;s.textContent=a.getAttribute('aria-label')+' link';
-  const set=()=>{let v=i.value.trim();if(v)v='https://'+v.replace(/^https?:\/\//i,'');
-   a.setAttribute('href',v||'#');if(v){a.target='_blank';a.rel='noopener'}else{a.removeAttribute('target');a.removeAttribute('rel')}editBar()};
-  i.onkeydown=e=>{if(e.key==='Enter')set()};
-  bar.replaceChildren(s,i,mk('Set link',set,true),mk('Back',editBar));i.focus();
- }
- function addCard(){
-  const cards=document.querySelector('.cards'),last=cards.querySelector('.card:last-child');
-  const c=last.cloneNode(true);c.querySelectorAll('.edit-only').forEach(n=>n.remove());
-  const nid='p'+Date.now().toString(36),od=document.querySelector('.pd[data-id="'+last.dataset.id+'"]');c.dataset.id=nid;const lk=c.querySelector('.link');if(lk)lk.setAttribute('href','#product-'+nid);if(od){const d=od.cloneNode(true);d.dataset.id=nid;d.classList.remove('on');document.querySelector('main').appendChild(d);d.querySelectorAll('.pd [data-e]').forEach(n=>n.setAttribute('contenteditable','true'))}cards.appendChild(c);addRm(c);
-  c.querySelectorAll(T).forEach(n=>n.setAttribute('contenteditable','true'));
-  c.scrollIntoView({behavior:'smooth',block:'center'});
- }
- function html(){
-  const c=document.documentElement.cloneNode(true);
-  c.querySelectorAll('.edit-only').forEach(n=>n.remove());
-  c.querySelectorAll('[contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));
-  const b=c.querySelector('body');b.classList.remove('editing','pdv','cart-open');c.querySelectorAll('.pd [data-f]').forEach(n=>{if(n.tagName==='IMG')n.removeAttribute('src');else n.textContent=''});c.querySelectorAll('.pd.on').forEach(n=>n.classList.remove('on'));c.querySelector('title').textContent='LEVOR – Luxury in Every Note';if(!b.className)b.removeAttribute('class');
-  const n=c.querySelector('#nav');if(n)n.classList.remove('open');
-  return '<!DOCTYPE html>\n'+c.outerHTML;
- }
- async function save(){
-  const btns=bar.querySelectorAll('button');btns.forEach(b=>b.disabled=true);say('Publishing...');
-  try{await art.publish(html())}
-  catch(e){btns.forEach(b=>b.disabled=false);say(e&&e.code==='conflict'?'Someone else published first. Reload and try again.':'Could not publish. Try again.')}
- }
- function pick(img){
-  const i=document.createElement('input');i.type='file';i.accept='image/*';
-  i.onchange=()=>{const f=i.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image();
-   im.onload=()=>{const m=1400,k=Math.min(1,m/Math.max(im.width,im.height)),cv=document.createElement('canvas');
-    cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
-    img.src=cv.toDataURL('image/jpeg',.88);URL.revokeObjectURL(u)};im.src=u};
-  i.click();
- }
- document.addEventListener('click',e=>{
-  if(!document.body.classList.contains('editing'))return;
-  const img=e.target.closest('.hero-img,.card .art img');
-  if(img){e.preventDefault();pick(img);return}
-  const so=e.target.closest('.social a');if(so){e.preventDefault();linkEd(so);return}
-  if(e.target.closest('a,button.btn')&&!e.target.closest('#eb'))e.preventDefault();
- },true);
- document.addEventListener('paste',e=>{
-  if(!document.body.classList.contains('editing')||!e.target.closest('[contenteditable]'))return;
-  e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'));
- });
- document.getElementById('f').addEventListener('submit',e=>{if(document.body.classList.contains('editing')){e.preventDefault();e.stopImmediatePropagation()}},true);
- idle();
-})();
-</script>
-
-
 </body></html>
